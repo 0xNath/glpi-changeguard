@@ -1,0 +1,19 @@
+/* ChangeGuard — Native GLPI 11/12 Tabler styles (strict CSP: external stylesheet only) */
+
+.cg-page {
+    --cg-border: var(--tblr-border-color, #e6e7e9);
+    --cg-surface: var(--tblr-bg-surface, #ffffff);
+}
+
+.cg-dossier {
+    border-color: var(--cg-border);
+    background-color: var(--cg-surface);
+}
+
+.cg-dossier .card-title {
+    font-weight: 600;
+}
+
+.cg-copied-feedback {
+    border-color: var(--tblr-green, #2fb344);
+}

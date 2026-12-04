@@ -1,0 +1,17 @@
+{
+    "name": "0xnath/glpi-changeguard",
+    "description": "Change freeze windows, CI collision detection, deterministic risk scoring, and CAB review dossiers for GLPI 11 & 12",
+    "type": "glpi-plugin",
+    "license": "GPL-3.0-or-later",
+    "require": {
+        "php": ">=8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "GlpiPlugin\\Changeguard\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

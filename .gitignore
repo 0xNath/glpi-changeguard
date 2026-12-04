@@ -1,0 +1,11 @@
+/vendor/
+/plugin/vendor/
+/.phpunit.result.cache
+/.phpstan/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.env
+.env.local
