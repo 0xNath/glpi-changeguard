@@ -50,10 +50,10 @@ function plugin_init_changeguard(): void
         $PLUGIN_HOOKS[$configKey]['changeguard'] = 'front/config.form.php';
 
         $cssKey = class_exists(Hooks::class) ? Hooks::ADD_CSS : 'add_css';
-        $PLUGIN_HOOKS[$cssKey]['changeguard'] = ['public/css/changeguard.css'];
+        $PLUGIN_HOOKS[$cssKey]['changeguard'] = ['css/changeguard.css'];
 
         $jsKey = class_exists(Hooks::class) ? Hooks::ADD_JAVASCRIPT : 'add_javascript';
-        $PLUGIN_HOOKS[$jsKey]['changeguard'] = ['public/js/changeguard.js'];
+        $PLUGIN_HOOKS[$jsKey]['changeguard'] = ['js/changeguard.js'];
 
         $preAddKey = class_exists(Hooks::class) ? Hooks::PRE_ITEM_ADD : 'pre_item_add';
         $PLUGIN_HOOKS[$preAddKey]['changeguard'] = [

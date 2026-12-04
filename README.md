@@ -32,6 +32,16 @@ Designed with a native **GLPI 11/12 Tabler/Bootstrap UI**, strict Content Securi
    - Native GLPI Tabler view plus one-click **JSON** and **Markdown** exports.
    - Emergency freeze waivers with mandatory justification, expiry timestamp, and fail-open audit logging to `glpi-siem-bridge` + live alerts via `glpi-realtime`.
 
+## Screenshots
+
+Captured directly from a live GLPI 12.0.2 instance:
+
+### CAB Review & Risk Dossier
+![ChangeGuard CAB Dashboard](docs/img/cab-dashboard.png)
+
+### Plugin Configuration
+![ChangeGuard Configuration](docs/img/config.png)
+
 ## Installation
 
 1. Copy `plugin/` into your GLPI `plugins/changeguard/` directory:
