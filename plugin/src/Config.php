@@ -74,6 +74,24 @@ final class Config
             if (!is_array($stored)) {
                 return $defaults;
             }
+            if (class_exists(\GLPIKey::class)) {
+                $glpiKey = new \GLPIKey();
+                if (method_exists($glpiKey, 'decrypt')) {
+                    foreach (self::securedKeys() as $securedKey) {
+                        if (!isset($stored[$securedKey]) || !is_string($stored[$securedKey]) || $stored[$securedKey] === '') {
+                            continue;
+                        }
+                        try {
+                            $decrypted = @$glpiKey->decrypt($stored[$securedKey]);
+                            if (is_string($decrypted) && $decrypted !== '') {
+                                $stored[$securedKey] = $decrypted;
+                            }
+                        } catch (\Throwable) {
+                            // Preserve stored value if not encrypted with GLPIKey (e.g. legacy/test value).
+                        }
+                    }
+                }
+            }
             return self::normalize(array_merge($defaults, $stored));
         } catch (\Throwable) {
             return $defaults;
