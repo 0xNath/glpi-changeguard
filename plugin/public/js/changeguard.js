@@ -20,10 +20,15 @@
                 }
                 navigator.clipboard.writeText(text).then(function () {
                     btn.classList.add('cg-copied-feedback');
-                    var original = btn.innerHTML;
+                    var originalNodes = Array.prototype.slice.call(btn.childNodes);
                     btn.textContent = 'Copied';
                     window.setTimeout(function () {
-                        btn.innerHTML = original;
+                        while (btn.firstChild) {
+                            btn.removeChild(btn.firstChild);
+                        }
+                        originalNodes.forEach(function (node) {
+                            btn.appendChild(node);
+                        });
                         btn.classList.remove('cg-copied-feedback');
                     }, 1500);
                 }).catch(function () {
