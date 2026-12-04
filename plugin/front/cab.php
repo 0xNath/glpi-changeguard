@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 /**
  * -------------------------------------------------------------------------
- * ChangeGuard plugin for GLPI 11 & 12 — CAB Review & Emergency Waiver UI
+ * ChangeGuard plugin for GLPI 11 & 12 — CAB Review, DORA Metrics & Waiver UI
  * Copyright (C) 2026 0xNath
  * License: GPL-3.0-or-later
  * -------------------------------------------------------------------------
  */
 
+use GlpiPlugin\Changeguard\CalendarExporter;
 use GlpiPlugin\Changeguard\ChangeGuardEngine;
+use GlpiPlugin\Changeguard\ChangeMetrics;
 use GlpiPlugin\Changeguard\Config;
 use GlpiPlugin\Changeguard\FreezeWindow;
 use GlpiPlugin\Changeguard\Integrations\RealtimeAdapter;
 use GlpiPlugin\Changeguard\Integrations\SiemBridgeAdapter;
+use GlpiPlugin\Changeguard\RollbackLinter;
 use GlpiPlugin\Changeguard\Waiver;
 
 $glpiRoot = dirname(__DIR__, 3);
@@ -131,6 +134,7 @@ if ($changeId > 0 && class_exists(\Change::class)) {
 
 $windows = [];
 $waivers = [];
+$auditRecords = [];
 global $DB;
 if (isset($DB) && is_object($DB)) {
     if ($DB->tableExists('glpi_plugin_changeguard_freezewindows')) {
@@ -143,10 +147,62 @@ if (isset($DB) && is_object($DB)) {
             $waivers[] = Waiver::fromArray($row);
         }
     }
+    if ($DB->tableExists('glpi_plugin_changeguard_riskassessments')) {
+        foreach ($DB->request(['FROM' => 'glpi_plugin_changeguard_riskassessments', 'ORDER' => 'evaluated_at DESC', 'LIMIT' => 250]) as $row) {
+            $breakdown = is_string($row['breakdown_json'] ?? null)
+                ? json_decode($row['breakdown_json'], true)
+                : [];
+            $rbReadiness = is_array($breakdown)
+                ? (int) ($breakdown['rollback_plan']['rollback_readiness'] ?? 0)
+                : 0;
+            $auditRecords[] = [
+                'id'                 => (int) ($row['changes_id'] ?? 0),
+                'name'               => 'Change #' . (int) ($row['changes_id'] ?? 0),
+                'entities_id'        => 0,
+                'category'           => 'Change',
+                'date'               => (string) ($row['evaluated_at'] ?? gmdate('Y-m-d H:i:s')),
+                'status'             => ((string) ($row['freeze_status'] ?? 'clear')) === 'block' ? 'blocked' : 'deployed',
+                'freeze_status'      => (string) ($row['freeze_status'] ?? 'clear'),
+                'waived'             => ((string) ($row['freeze_status'] ?? '')) === 'waived',
+                'collisions_count'   => (int) ($row['collisions_count'] ?? 0),
+                'risk_score'         => (int) ($row['score'] ?? 0),
+                'risk_tier'          => (string) ($row['tier'] ?? 'low'),
+                'approval_level'     => (string) ($row['approval_level'] ?? 'standard'),
+                'rollback_readiness' => $rbReadiness,
+                'failed'             => false,
+            ];
+        }
+    }
 }
 
 $evaluation = $engine->evaluate($changeData, $windows, $waivers);
 $dossier = $evaluation['dossier'];
+$dossierArray = $dossier->toArray();
+
+$currentAuditRow = [
+    'id'                 => (int) $changeData['id'],
+    'name'               => (string) $changeData['name'],
+    'entities_id'        => (int) $changeData['entities_id'],
+    'category'           => 'CAB Review',
+    'date'               => (string) $changeData['start_at'],
+    'start_at'           => (string) $changeData['start_at'],
+    'end_at'             => (string) $changeData['end_at'],
+    'status'             => $evaluation['freeze_status'] === 'block' ? 'blocked' : 'planned',
+    'freeze_status'      => (string) $evaluation['freeze_status'],
+    'waived'             => $evaluation['freeze_status'] === 'waived',
+    'collisions_count'   => count($evaluation['collisions']),
+    'risk_score'         => (int) ($evaluation['risk']['score'] ?? 0),
+    'risk_tier'          => (string) ($evaluation['risk']['tier'] ?? 'low'),
+    'approval_level'     => (string) ($evaluation['risk']['approval_level'] ?? 'standard'),
+    'rollback_readiness' => (int) ($dossierArray['rollback_quality']['rollback_readiness'] ?? 0),
+    'failed'             => false,
+];
+
+if ($auditRecords === []) {
+    $auditRecords[] = $currentAuditRow;
+}
+
+$metrics = ChangeMetrics::analyze($auditRecords, count($windows));
 
 if ($format === 'json') {
     header('Content-Type: application/json; charset=UTF-8');
@@ -161,12 +217,48 @@ if ($format === 'markdown' || $format === 'md') {
     exit;
 }
 
+if ($format === 'ics') {
+    $exporter = new CalendarExporter();
+    $ics = $exporter->export($windows, [$currentAuditRow]);
+    header('Content-Type: text/calendar; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="changeguard-calendar.ics"');
+    echo $ics;
+    exit;
+}
+
+if ($format === 'csv') {
+    $csv = ChangeMetrics::toCsv($auditRecords);
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="changeguard-audit.csv"');
+    echo $csv;
+    exit;
+}
+
 if (class_exists(\Html::class)) {
     \Html::header('ChangeGuard — CAB Review', $_SERVER['PHP_SELF'] ?? '', 'helpdesk', 'change');
 }
 
 $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$csrfToken = class_exists(\Session::class) ? \Session::getNewCSRFToken() : '';
+$csrfToken = (class_exists(\Session::class) && method_exists(\Session::class, 'getNewCSRFToken'))
+    ? \Session::getNewCSRFToken()
+    : '';
+
+$cfrBand = (string) ($metrics['dora_cfr_band'] ?? 'elite');
+$cfrBadge = match ($cfrBand) {
+    'elite'  => 'bg-green-lt text-green',
+    'high'   => 'bg-azure-lt text-azure',
+    'medium' => 'bg-yellow-lt text-yellow',
+    default  => 'bg-red-lt text-red',
+};
+
+$rbScore = (int) ($dossierArray['rollback_quality']['rollback_readiness'] ?? 0);
+$rbGrade = (string) ($dossierArray['rollback_quality']['grade'] ?? RollbackLinter::GRADE_MISSING);
+$rbBadge = match ($rbGrade) {
+    RollbackLinter::GRADE_STRONG   => 'bg-green-lt text-green',
+    RollbackLinter::GRADE_ADEQUATE => 'bg-azure-lt text-azure',
+    RollbackLinter::GRADE_WEAK     => 'bg-orange-lt text-orange',
+    default                        => 'bg-red-lt text-red',
+};
 ?>
 <div class="container-xl py-3 cg-page">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -174,9 +266,15 @@ $csrfToken = class_exists(\Session::class) ? \Session::getNewCSRFToken() : '';
             <h2 class="page-title mb-0">
                 <i class="ti ti-shield-lock me-2"></i>ChangeGuard CAB Review
             </h2>
-            <div class="text-secondary small">Freeze windows, CI collision checks, deterministic risk scoring &amp; audited emergency waivers</div>
+            <div class="text-secondary small">Freeze windows, CI collision checks, rollback linting, DORA metrics &amp; audited emergency waivers</div>
         </div>
         <div class="btn-list">
+            <a class="btn btn-outline-secondary" href="?changes_id=<?= $changeId ?>&amp;format=ics" data-cg-download="ics">
+                <i class="ti ti-calendar-down me-1"></i>Freeze Calendar (.ics)
+            </a>
+            <a class="btn btn-outline-secondary" href="?changes_id=<?= $changeId ?>&amp;format=csv" data-cg-download="csv">
+                <i class="ti ti-file-spreadsheet me-1"></i>Audit CSV
+            </a>
             <a class="btn btn-outline-secondary" href="?changes_id=<?= $changeId ?>&amp;format=json">
                 <i class="ti ti-braces me-1"></i>Export JSON
             </a>
@@ -186,6 +284,65 @@ $csrfToken = class_exists(\Session::class) ? \Session::getNewCSRFToken() : '';
             <button type="button" class="btn btn-primary" data-cg-copy-target="cg-markdown-source">
                 <i class="ti ti-copy me-1"></i>Copy CAB Summary
             </button>
+        </div>
+    </div>
+
+    <div class="row row-deck row-cards mb-3">
+        <div class="col-sm-6 col-lg-3">
+            <div class="card card-sm cg-kpi-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="subheader">Change Failure Rate</div>
+                        <span class="badge <?= $cfrBadge ?>"><?= $e(strtoupper($cfrBand)) ?></span>
+                    </div>
+                    <div class="h1 mb-1 cg-kpi-value"><?= $e(number_format((float) $metrics['change_failure_rate_pct'], 1)) ?>%</div>
+                    <div class="text-secondary small">
+                        <i class="ti ti-chart-line me-1"></i><?= (int) $metrics['totals']['failed_changes'] ?> failed / <?= (int) $metrics['totals']['deployed_changes'] ?> deployed
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="card card-sm cg-kpi-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="subheader">Emergency Waiver Ratio</div>
+                        <span class="badge bg-purple-lt text-purple">AUDIT</span>
+                    </div>
+                    <div class="h1 mb-1 cg-kpi-value"><?= $e(number_format((float) $metrics['emergency_waiver_ratio_pct'], 1)) ?>%</div>
+                    <div class="text-secondary small">
+                        <i class="ti ti-key me-1"></i><?= (int) $metrics['totals']['waived_changes'] ?> waived / <?= (int) $metrics['totals']['total_changes'] ?> changes
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="card card-sm cg-kpi-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="subheader">Active Freezes</div>
+                        <span class="badge bg-azure-lt text-azure"><?= (int) $metrics['freeze_collision_prevented_total'] ?> prevented</span>
+                    </div>
+                    <div class="h1 mb-1 cg-kpi-value"><?= (int) $metrics['totals']['active_freezes'] ?></div>
+                    <div class="text-secondary small">
+                        <i class="ti ti-snowflake me-1"></i><?= (int) $metrics['freeze_blocked_count'] ?> freeze blocks &middot; <?= (int) $metrics['collision_prevented_count'] ?> collisions
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="card card-sm cg-kpi-card">
+                <div class="card-body">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="subheader">Rollback Quality</div>
+                        <span class="badge <?= $rbBadge ?>"><?= $e(strtoupper($rbGrade)) ?></span>
+                    </div>
+                    <div class="h1 mb-1 cg-kpi-value"><?= $rbScore ?> / 100</div>
+                    <div class="text-secondary small">
+                        <i class="ti ti-rotate-2 me-1"></i><?= count($dossierArray['rollback_quality']['missing_items'] ?? []) ?> missing control(s)
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 

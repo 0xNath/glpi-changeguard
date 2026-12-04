@@ -28,9 +28,15 @@ Designed with a native **GLPI 11/12 Tabler/Bootstrap UI**, strict Content Securi
    - Risk tiers (`low`, `medium`, `high`, `critical`) automatically map to required approval levels (`standard`, `team_lead`, `cab_review`, `ecab_executive`) and integrate with `glpi-approvalflow`.
    - Optional fail-open AI risk rationale from `glpi-hive` (purely advisory — never mutates the deterministic score).
 4. **CAB Dossier & Audited Emergency Waivers (`src/CabDossier.php`, `src/Waiver.php`, `front/cab.php`)**
-   - Structured CAB review summary with completeness checklist (impact assessment, rollback plan, testing evidence, freeze status, CI collisions, Dynatrace health).
-   - Native GLPI Tabler view plus one-click **JSON** and **Markdown** exports.
+   - Structured CAB review summary with completeness checklist (impact assessment, rollback plan, testing evidence, freeze status, CI collisions, Dynatrace health) and Rollback Quality badge.
+   - Native GLPI Tabler view with DORA KPI cards plus one-click **RFC 5545 `.ics`**, **OWASP-safe CSV**, **JSON**, and **Markdown** exports.
    - Emergency freeze waivers with mandatory justification, expiry timestamp, and fail-open audit logging to `glpi-siem-bridge` + live alerts via `glpi-realtime`.
+5. **Change & Freeze Calendar RFC 5545 `.ics` Exporter (`src/CalendarExporter.php`)**
+   - Exports entity freeze windows (including recurring rules) and scheduled CAB changes as a standards-compliant RFC 5545 `.ics` feed (CRLF `\r\n`, 75-octet UTF-8 safe folding, UTC timestamps, deterministic UIDs, and risk-tier/enforcement categories) for Outlook, Thunderbird, and Google Calendar.
+6. **Rollback Plan Quality Linter (`src/RollbackLinter.php`)**
+   - Evaluates a Change's rollback/backout plan text for operational completeness (explicit backout steps, post-rollback verification check, estimated rollback duration/RTO, data/backup recovery note, and owner contact), producing a 0–100 `rollback_readiness` score and actionable missing-item checklist integrated into `RiskScorer` and `CabDossier`.
+7. **Change Velocity & DORA Metrics Analyzer (`src/ChangeMetrics.php`)**
+   - Computes Change Failure Rate (CFR % + DORA band), Emergency Waiver Ratio %, Freeze-Collision Prevention counts, Average Risk Score by category and entity, and chronological monthly volume trends — with OWASP CSV formula-injection safe export (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`).
 
 ## Screenshots
 

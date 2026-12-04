@@ -74,6 +74,7 @@ final class CabDossier
         $lines[] = sprintf('- **Window**: `%s` → `%s`', $d['change']['start_at'] ?: 'unscheduled', $d['change']['end_at'] ?: 'unscheduled');
         $lines[] = sprintf('- **Readiness Verdict**: `%s` (%d%% complete)', strtoupper($d['readiness']['verdict']), $d['readiness']['completeness_pct']);
         $lines[] = sprintf('- **Risk Score**: **%d / 100** (`%s` tier → `%s` approval)', $d['risk']['score'], strtoupper($d['risk']['tier']), $d['risk']['approval_level']);
+        $lines[] = sprintf('- **Rollback Readiness**: **%d / 100** (`%s`)', (int) ($d['rollback_quality']['rollback_readiness'] ?? 0), strtoupper((string) ($d['rollback_quality']['grade'] ?? 'missing')));
         $lines[] = sprintf('- **Freeze Status**: `%s`', $d['freeze']['status']);
         $lines[] = sprintf('- **CI Collisions**: %d', count($d['collisions']));
         $lines[] = '';
@@ -90,6 +91,15 @@ final class CabDossier
         $lines[] = '|--------|-------:|----:|';
         foreach ($d['risk']['breakdown'] as $factor => $info) {
             $lines[] = sprintf('| %s | %d | %d |', $factor, (int) ($info['points'] ?? 0), (int) ($info['max'] ?? 0));
+        }
+
+        if (!empty($d['rollback_quality']['missing_items'])) {
+            $lines[] = '';
+            $lines[] = '## Rollback Plan Improvements';
+            $lines[] = '';
+            foreach ($d['rollback_quality']['missing_items'] as $missing) {
+                $lines[] = sprintf('- **%s**: %s', (string) $missing['label'], (string) $missing['hint']);
+            }
         }
 
         if (!empty($d['risk']['ai_rationale'])) {
@@ -136,6 +146,15 @@ final class CabDossier
             default                       => 'bg-green text-white',
         };
 
+        $rbScore = (int) ($d['rollback_quality']['rollback_readiness'] ?? 0);
+        $rbGrade = (string) ($d['rollback_quality']['grade'] ?? RollbackLinter::GRADE_MISSING);
+        $rbBadge = match ($rbGrade) {
+            RollbackLinter::GRADE_STRONG   => 'bg-green-lt text-green',
+            RollbackLinter::GRADE_ADEQUATE => 'bg-azure-lt text-azure',
+            RollbackLinter::GRADE_WEAK     => 'bg-orange-lt text-orange',
+            default                        => 'bg-red-lt text-red',
+        };
+
         $checklistRows = '';
         foreach ($d['checklist'] as $item) {
             $icon = match ($item['status']) {
@@ -168,6 +187,30 @@ final class CabDossier
             );
         }
 
+        $rollbackMissingBlock = '';
+        $missingItems = is_array($d['rollback_quality']['missing_items'] ?? null)
+            ? $d['rollback_quality']['missing_items']
+            : [];
+        if ($missingItems !== []) {
+            $itemsHtml = '';
+            foreach ($missingItems as $item) {
+                $itemsHtml .= sprintf(
+                    '<li><strong>%s</strong> — %s</li>',
+                    $e((string) $item['label']),
+                    $e((string) $item['hint'])
+                );
+            }
+            $rollbackMissingBlock = sprintf(
+                '<div class="alert alert-warning mt-3 mb-0 cg-rollback-checklist" role="status">'
+                . '<div class="d-flex"><div class="me-2"><i class="ti ti-list-check"></i></div>'
+                . '<div><h4 class="alert-title">Rollback Plan Linter (%d/100 — %s)</h4>'
+                . '<ul class="mb-0 ps-3 small">%s</ul></div></div></div>',
+                $rbScore,
+                $e(strtoupper($rbGrade)),
+                $itemsHtml
+            );
+        }
+
         $aiBlock = '';
         if (!empty($d['risk']['ai_rationale'])) {
             $aiBlock = sprintf(
@@ -180,8 +223,9 @@ final class CabDossier
             '<div class="card cg-dossier" data-cg-change-id="%d">'
             . '<div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">'
             . '<h3 class="card-title mb-0"><i class="ti ti-shield-check me-2"></i>CAB Dossier — Change #%d: %s</h3>'
-            . '<div class="d-flex gap-2 align-items-center">'
+            . '<div class="d-flex gap-2 align-items-center flex-wrap">'
             . '<span class="badge %s">Risk %d/100 (%s)</span>'
+            . '<span class="badge %s"><i class="ti ti-rotate-2 me-1"></i>Rollback %d/100 (%s)</span>'
             . '<span class="badge %s">%s (%d%%)</span>'
             . '</div>'
             . '</div>'
@@ -200,6 +244,7 @@ final class CabDossier
             . '<thead><tr><th>Factor</th><th class="text-end">Score</th></tr></thead>'
             . '<tbody>%s</tbody></table></div>'
             . '%s'
+            . '%s'
             . '</div>'
             . '</div>',
             (int) $d['change']['id'],
@@ -208,6 +253,9 @@ final class CabDossier
             $tierBadge,
             (int) $d['risk']['score'],
             $e(strtoupper((string) $d['risk']['tier'])),
+            $rbBadge,
+            $rbScore,
+            $e(strtoupper($rbGrade)),
             $verdictBadge,
             $e(strtoupper(str_replace('_', ' ', (string) $d['readiness']['verdict']))),
             (int) $d['readiness']['completeness_pct'],
@@ -216,6 +264,7 @@ final class CabDossier
             count($d['collisions']),
             $checklistRows,
             $breakdownRows,
+            $rollbackMissingBlock,
             $aiBlock
         );
     }
@@ -254,9 +303,19 @@ final class CabDossier
         }
 
         $impactPresent = trim((string) ($change['impact_content'] ?? '')) !== '';
-        $rollbackPresent = trim((string) ($change['rollback_plan'] ?? '')) !== '';
+        $rollbackText = (string) ($change['rollback_plan'] ?? '');
+        $rollbackLint = RollbackLinter::lint($rollbackText);
+        $rollbackPresent = $rollbackLint['present'];
         $testingPresent = trim((string) ($change['testing_evidence'] ?? '')) !== '';
         $dtOpen = (int) ($risk['breakdown']['dynatrace_problems']['open_count'] ?? 0);
+
+        $rollbackDetail = $rollbackPresent
+            ? sprintf(
+                'Rollback plan provided (readiness %d/100 — %s).',
+                $rollbackLint['rollback_readiness'],
+                $rollbackLint['grade']
+            )
+            : 'No rollback plan documented.';
 
         $checklist = [
             [
@@ -269,7 +328,7 @@ final class CabDossier
                 'key'    => 'rollback_plan',
                 'label'  => 'Rollback Plan',
                 'status' => $rollbackPresent ? 'pass' : 'fail',
-                'detail' => $rollbackPresent ? 'Rollback plan provided.' : 'No rollback plan documented.',
+                'detail' => $rollbackDetail,
             ],
             [
                 'key'    => 'testing_evidence',
@@ -350,10 +409,11 @@ final class CabDossier
                 'status'  => $freezeStatus,
                 'windows' => array_map(static fn (FreezeWindow $w): array => $w->toArray(), $matchingFreezes),
             ],
-            'collisions' => $collisions,
-            'risk'       => $risk,
-            'waiver'     => $activeWaiver?->toArray(),
-            'checklist'  => $checklist,
+            'collisions'       => $collisions,
+            'risk'             => $risk,
+            'rollback_quality' => $rollbackLint,
+            'waiver'           => $activeWaiver?->toArray(),
+            'checklist'        => $checklist,
         ];
     }
 }

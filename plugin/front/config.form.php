@@ -55,7 +55,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cg_save_config'])) {
 $config = Config::get();
 $integrations = IntegrationStatus::summary($config);
 $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$csrfToken = class_exists(\Session::class) ? \Session::getNewCSRFToken() : '';
+$csrfToken = (class_exists(\Session::class) && method_exists(\Session::class, 'getNewCSRFToken'))
+    ? \Session::getNewCSRFToken()
+    : '';
 
 if (class_exists(\Html::class)) {
     \Html::header('ChangeGuard — Configuration', $_SERVER['PHP_SELF'] ?? '', 'config', 'plugins');

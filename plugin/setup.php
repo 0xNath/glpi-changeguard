@@ -13,7 +13,7 @@ declare(strict_types=1);
 use Glpi\Plugin\Hooks;
 use GlpiPlugin\Changeguard\Config;
 
-define('PLUGIN_CHANGEGUARD_VERSION', '0.1.0');
+define('PLUGIN_CHANGEGUARD_VERSION', '0.2.0');
 define('PLUGIN_CHANGEGUARD_MIN_GLPI', '11.0.0');
 define('PLUGIN_CHANGEGUARD_MAX_GLPI', '12.99.99');
 
@@ -41,7 +41,10 @@ function plugin_init_changeguard(): void
     global $PLUGIN_HOOKS;
 
     try {
-        $PLUGIN_HOOKS['csrf_compliant']['changeguard'] = true;
+        $csrfKey = (class_exists(Hooks::class) && defined(Hooks::class . '::CSRF_COMPLIANT'))
+            ? Hooks::CSRF_COMPLIANT
+            : 'csrf_compliant';
+        $PLUGIN_HOOKS[$csrfKey]['changeguard'] = true;
 
         $securedKey = class_exists(Hooks::class) ? Hooks::SECURED_CONFIGS : 'secured_configs';
         $PLUGIN_HOOKS[$securedKey]['changeguard'] = Config::securedKeys();

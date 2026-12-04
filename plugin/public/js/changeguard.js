@@ -3,8 +3,8 @@
     'use strict';
 
     document.addEventListener('DOMContentLoaded', function () {
-        var buttons = document.querySelectorAll('[data-cg-copy-target]');
-        buttons.forEach(function (btn) {
+        var copyButtons = document.querySelectorAll('[data-cg-copy-target]');
+        copyButtons.forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var targetId = btn.getAttribute('data-cg-copy-target');
                 if (!targetId) {
@@ -29,6 +29,16 @@
                 }).catch(function () {
                     // Fail-open: clipboard denied by browser policy.
                 });
+            });
+        });
+
+        var downloadLinks = document.querySelectorAll('[data-cg-download]');
+        downloadLinks.forEach(function (link) {
+            link.addEventListener('click', function () {
+                link.classList.add('cg-copied-feedback');
+                window.setTimeout(function () {
+                    link.classList.remove('cg-copied-feedback');
+                }, 1200);
             });
         });
     });

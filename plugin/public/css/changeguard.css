@@ -5,13 +5,23 @@
     --cg-surface: var(--tblr-bg-surface, #ffffff);
 }
 
-.cg-dossier {
+.cg-dossier,
+.cg-kpi-card {
     border-color: var(--cg-border);
     background-color: var(--cg-surface);
 }
 
 .cg-dossier .card-title {
     font-weight: 600;
+}
+
+.cg-kpi-value {
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+
+.cg-rollback-checklist ul li + li {
+    margin-top: 0.25rem;
 }
 
 .cg-copied-feedback {

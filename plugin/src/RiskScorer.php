@@ -96,9 +96,12 @@ final class RiskScorer
             (int) ($dtData['recent_resolved_count'] ?? 0)
         );
 
+        $rollbackPlan = (string) ($input['rollback_plan'] ?? '');
+        $rollbackLint = RollbackLinter::lint($rollbackPlan);
         $rollbackPoints = $this->scoreRollbackPlan(
-            (string) ($input['rollback_plan'] ?? ''),
-            (bool) ($input['rollback_verified'] ?? false)
+            $rollbackPlan,
+            (bool) ($input['rollback_verified'] ?? false),
+            $rollbackLint
         );
 
         $incidentPoints = $this->scorePastIncidents(max(0, (int) ($input['past_incident_count'] ?? 0)));
@@ -128,10 +131,14 @@ final class RiskScorer
                 'problems'              => is_array($dtData['problems'] ?? null) ? $dtData['problems'] : [],
             ],
             'rollback_plan' => [
-                'points'   => $rollbackPoints,
-                'max'      => 15,
-                'present'  => trim((string) ($input['rollback_plan'] ?? '')) !== '',
-                'verified' => (bool) ($input['rollback_verified'] ?? false),
+                'points'             => $rollbackPoints,
+                'max'                => 15,
+                'present'            => $rollbackLint['present'],
+                'verified'           => (bool) ($input['rollback_verified'] ?? false),
+                'rollback_readiness' => $rollbackLint['rollback_readiness'],
+                'grade'              => $rollbackLint['grade'],
+                'missing_items'      => $rollbackLint['missing_items'],
+                'checks'             => $rollbackLint['checks'],
             ],
             'past_incidents' => [
                 'points' => $incidentPoints,
@@ -154,11 +161,12 @@ final class RiskScorer
         }
 
         return [
-            'score'          => $total,
-            'tier'           => $tier,
-            'approval_level' => $approvalLevel,
-            'breakdown'      => $breakdown,
-            'ai_rationale'   => $aiRationale,
+            'score'              => $total,
+            'tier'               => $tier,
+            'approval_level'     => $approvalLevel,
+            'rollback_readiness' => $rollbackLint['rollback_readiness'],
+            'breakdown'          => $breakdown,
+            'ai_rationale'       => $aiRationale,
         ];
     }
 
@@ -239,14 +247,20 @@ final class RiskScorer
         return 0;
     }
 
-    private function scoreRollbackPlan(string $rollbackPlan, bool $verified): int
+    /**
+     * @param array<string, mixed> $lint
+     */
+    private function scoreRollbackPlan(string $rollbackPlan, bool $verified, array $lint): int
     {
-        $trimmed = trim($rollbackPlan);
-        if ($trimmed === '') {
+        if (trim($rollbackPlan) === '') {
             return 15;
         }
-        if ($verified || strlen($trimmed) >= 40) {
+        $readiness = (int) ($lint['rollback_readiness'] ?? 0);
+        if ($verified || $readiness >= 80) {
             return 0;
+        }
+        if ($readiness >= 50) {
+            return 4;
         }
         return 7;
     }
